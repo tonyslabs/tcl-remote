@@ -1,20 +1,23 @@
 package com.tclpro.remote.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,7 +32,12 @@ fun ProScreen(vm: TvViewModel) {
     var cmd by rememberSaveable { mutableStateOf("") }
     var confirmReboot by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
         SectionTitle("Entradas")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Selector") { vm.key(178) }
@@ -57,7 +65,7 @@ fun ProScreen(vm: TvViewModel) {
 
         SectionTitle("Herramientas")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("📸 Captura") { vm.takeScreenshot() }
+            Chip("Captura") { vm.takeScreenshot() }
             Chip("Info del TV") { vm.loadInfo() }
             Chip("Cerrar app actual") { vm.killForeground() }
             Chip("Liberar RAM") { vm.shellQuick("am kill-all") }
@@ -65,47 +73,185 @@ fun ProScreen(vm: TvViewModel) {
             Chip("Reiniciar TV") { confirmReboot = true }
         }
 
+        SectionTitle("Temporizador de sueño")
+        val sleepEnd by vm.sleepEndsAt.collectAsStateWithLifecycle()
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(15, 30, 60, 90).forEach { m -> Chip("$m min") { vm.startSleepTimer(m) } }
+            if (sleepEnd != null) Chip("Cancelar") { vm.cancelSleepTimer() }
+        }
+        sleepEnd?.let {
+            val left = ((it - System.currentTimeMillis()) / 60_000).coerceAtLeast(0)
+            Row(
+                modifier = Modifier.padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "La TV apaga la pantalla en",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "$left min",
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    color = Accent,
+                )
+                Text(
+                    text = "(corre en la TV, aunque cierres la app)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        SectionTitle("Rendimiento")
+        val agent by vm.agentOn.collectAsStateWithLifecycle()
+        val lat by vm.keyLatencyMs.collectAsStateWithLifecycle()
+        val perfShape = RoundedCornerShape(12.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(perfShape)
+                .background(Surface1)
+                .border(1.dp, BorderSubtle, perfShape)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Dot(if (agent) Ok else TextDisabled)
+            Text(
+                text = if (agent) "Agente residente activo - teclas por lotes" else "Sin agente: las teclas usan input (lento, aprox. 1 s por llamada)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            lat?.let {
+                Text(
+                    text = "$it ms",
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    color = Accent,
+                )
+            }
+        }
+
         shot?.let { bmp ->
             Spacer(Modifier.height(12.dp))
-            Image(bmp.asImageBitmap(), "Captura", Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { vm.saveScreenshotToGallery() }) { Text("Guardar") }
+            val shotShape = RoundedCornerShape(12.dp)
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = "Captura",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shotShape)
+                    .border(1.dp, BorderSubtle, shotShape),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                TextButton(onClick = { vm.saveScreenshotToGallery() }) { Text("Guardar", color = Accent) }
                 TextButton(onClick = { vm.clearScreenshot() }) { Text("Cerrar") }
             }
         }
         info?.let {
             Spacer(Modifier.height(12.dp))
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface1).padding(12.dp)) {
-                Text(it, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp)
+            val infoShape = RoundedCornerShape(12.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(infoShape)
+                    .background(Surface1)
+                    .border(1.dp, BorderSubtle, infoShape)
+                    .padding(12.dp),
+            ) {
+                Text(
+                    text = it,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
 
         SectionTitle("Consola shell (ADB)")
-        Box(Modifier.fillMaxWidth().heightIn(min = 80.dp, max = 260.dp).clip(RoundedCornerShape(12.dp)).background(Surface1).padding(10.dp)) {
+        val consoleShape = RoundedCornerShape(12.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 88.dp, max = 260.dp)
+                .clip(consoleShape)
+                .background(Surface1)
+                .border(1.dp, BorderSubtle, consoleShape)
+                .padding(12.dp),
+        ) {
             val scroll = rememberScrollState()
             LaunchedEffect(console.size) { scroll.animateScrollTo(scroll.maxValue) }
-            Column(Modifier.verticalScroll(scroll)) {
-                if (console.isEmpty()) Text("Ej: pm list packages -3", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = FontFamily.Monospace)
-                console.forEach { Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp) }
+            Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (console.isEmpty()) {
+                    Text(
+                        text = "Ej: pm list packages -3",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+                console.forEach {
+                    Text(
+                        text = it,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             OutlinedTextField(
-                cmd, { cmd = it }, singleLine = true, modifier = Modifier.weight(1f), placeholder = { Text("comando") },
+                value = cmd,
+                onValueChange = { cmd = it },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("comando", fontFamily = FontFamily.Monospace) },
                 textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
             )
-            Button(onClick = { vm.runConsole(cmd); cmd = "" }) { Text("Run") }
+            Button(
+                onClick = { vm.runConsole(cmd); cmd = "" },
+                enabled = cmd.isNotBlank(),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Accent,
+                    contentColor = Color(0xFF1B1030),
+                    disabledContainerColor = Surface2,
+                    disabledContentColor = TextDisabled,
+                ),
+                modifier = Modifier.height(56.dp),
+            ) { Text("Run", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold) }
         }
-        TextButton(onClick = { vm.clearConsole() }) { Text("Limpiar") }
+        TextButton(onClick = { vm.clearConsole() }) { Text("Limpiar", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Spacer(Modifier.height(16.dp))
     }
 
     if (confirmReboot) {
         AlertDialog(
             onDismissRequest = { confirmReboot = false },
-            title = { Text("¿Reiniciar la TV?") },
-            text = { Text("Tarda ~1 min y la app se reconecta sola al volver (ADB queda abierto).") },
-            confirmButton = { TextButton(onClick = { vm.reboot(); confirmReboot = false }) { Text("Reiniciar") } },
+            containerColor = Surface1,
+            title = { Text("¿Reiniciar la TV?", style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Text(
+                    text = "Tarda aprox. 1 min y la app se reconecta sola al volver (ADB queda abierto).",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = { TextButton(onClick = { vm.reboot(); confirmReboot = false }) { Text("Reiniciar", color = Danger) } },
             dismissButton = { TextButton(onClick = { confirmReboot = false }) { Text("Cancelar") } },
         )
     }
@@ -113,5 +259,22 @@ fun ProScreen(vm: TvViewModel) {
 
 @Composable
 private fun Chip(label: String, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) { Text(label, fontSize = 13.sp) }
+    val isNumeric = label.firstOrNull()?.isDigit() == true
+    FilledTonalButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = Surface1,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        border = BorderStroke(1.dp, BorderSubtle),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontFamily = if (isNumeric) FontFamily.Monospace else FontFamily.SansSerif,
+            fontWeight = FontWeight.Medium,
+        )
+    }
 }

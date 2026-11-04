@@ -2,6 +2,7 @@ package com.tclpro.remote.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -9,13 +10,18 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,40 +39,78 @@ fun AppsScreen(vm: TvViewModel) {
 
     LaunchedEffect(conn.kind) { if (conn.kind == Kind.ON && apps.isEmpty()) vm.loadApps() }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                value = q, onValueChange = { q = it }, singleLine = true, modifier = Modifier.weight(1f),
+                value = q,
+                onValueChange = { q = it },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f),
                 placeholder = { Text("Buscar app") },
             )
-            Spacer(Modifier.width(8.dp))
-            if (loading) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-            else TextButton(onClick = { vm.loadApps() }) { Text("↻") }
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                if (loading) {
+                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = Accent)
+                } else {
+                    IconButton(onClick = { vm.loadApps() }) {
+                        Icon(Icons.Rounded.Refresh, "Actualizar", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
         val shown = apps.filter { q.isBlank() || it.label.contains(q, true) || it.pkg.contains(q, true) }
         if (shown.isEmpty()) {
             Text(
-                if (conn.kind == Kind.ON) "Sin apps (tocá ↻)" else "Conectá la TV para ver sus apps",
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp),
+                text = if (conn.kind == Kind.ON) "Sin apps (tocá actualizar)" else "Conectá la TV para ver sus apps",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(24.dp),
             )
         }
+        val cardShape = RoundedCornerShape(16.dp)
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(96.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp),
+            columns = GridCells.Adaptive(96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 16.dp),
         ) {
             items(shown, key = { it.pkg }) { a ->
                 Column(
-                    Modifier.clip(RoundedCornerShape(16.dp)).background(Surface1)
+                    modifier = Modifier
+                        .clip(cardShape)
+                        .background(Surface1)
+                        .border(1.dp, BorderSubtle, cardShape)
                         .combinedClickable(onClick = { vm.openApp(a.pkg) }, onLongClick = { menuFor = a })
-                        .padding(10.dp).fillMaxWidth(),
+                        .padding(12.dp)
+                        .fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(if (a.leanback) Accent else Surface2), contentAlignment = Alignment.Center) {
-                        Text(a.label.take(1).uppercase(), fontWeight = FontWeight.Bold, color = if (a.leanback) androidx.compose.ui.graphics.Color(0xFF1B1030) else MaterialTheme.colorScheme.onSurface)
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(stableColor(a.pkg)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = a.label.take(1).uppercase(),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            color = Color.White,
+                        )
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text(a.label, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 14.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = a.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        minLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -75,15 +119,27 @@ fun AppsScreen(vm: TvViewModel) {
     menuFor?.let { a ->
         AlertDialog(
             onDismissRequest = { menuFor = null },
-            title = { Text(a.label) },
-            text = { Text(a.pkg, fontSize = 12.sp) },
+            containerColor = Surface1,
+            title = { Text(a.label, style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Text(
+                    text = a.pkg,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    vm.saveButton(CustomButton(label = a.label, emoji = "📺", page = "Apps", actions = listOf(AppAct(a.pkg))))
+                    vm.saveButton(CustomButton(label = a.label, icon = "tv", page = "Apps", actions = listOf(AppAct(a.pkg))))
                     menuFor = null
-                }) { Text("Crear botón") }
+                }) { Text("Crear botón", color = Accent) }
             },
-            dismissButton = { TextButton(onClick = { vm.forceStop(a.pkg); menuFor = null }) { Text("Forzar cierre") } },
+            dismissButton = {
+                TextButton(onClick = { vm.forceStop(a.pkg); menuFor = null }) {
+                    Text("Forzar cierre", color = Danger)
+                }
+            },
         )
     }
 }

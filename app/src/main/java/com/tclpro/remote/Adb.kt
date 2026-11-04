@@ -2,7 +2,12 @@ package com.tclpro.remote
 
 import android.content.Context
 import dadb.AdbKeyPair
+import dadb.AdbShellPacket
+import dadb.AdbShellStream
 import dadb.Dadb
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,7 +20,8 @@ import java.net.Socket
 
 /** Conexión ADB (TCP) a la TV. La app genera su propia llave; la TV pide autorizarla la primera vez. */
 class TvConnection(private val ctx: Context) {
-    private var dadb: Dadb? = null
+    @Volatile private var dadb: Dadb? = null
+    @Volatile private var agent: AgentSession? = null
     private val _state = MutableStateFlow(ConnState())
     val state: StateFlow<ConnState> = _state.asStateFlow()
 
@@ -70,14 +76,42 @@ class TvConnection(private val ctx: Context) {
         return try {
             _state.value = ConnState(Kind.CONNECTING, "Autorizá la conexión en la TV si aparece el aviso…")
             val d = Dadb.create(host, s.port, keyPair())
-            val model = d.shell("getprop ro.product.model").output.trim()
+            val model = try {
+                d.shell("getprop ro.product.model").output.trim()
+            } catch (e: Throwable) {
+                try { d.close() } catch (_: Throwable) {} // no filtrar el socket si la TV aún no autorizó la llave
+                throw e
+            }
             dadb = d
             _state.value = ConnState(Kind.ON, "$model · $host")
+            // El agente residente arranca en segundo plano; mientras tanto las teclas usan `input`.
+            val a = AgentSession(d, ctx)
+            agent = a // asignado antes de arrancar: close() lo alcanza aunque aún esté levantando
+            thread(isDaemon = true, name = "tv-agent") { if (!a.start() && agent === a) agent = null }
             host
         } catch (e: Throwable) {
             _state.value = ConnState(Kind.ERROR, e.message ?: "Error de conexión")
             null
         }
+    }
+
+    fun agentReady() = agent?.ready == true
+
+    /** Pulsaciones en orden. Con agente: ~ms por tecla; sin él: una sola llamada `input` con todas. */
+    fun sendKeys(codes: List<Int>) {
+        if (codes.isEmpty()) return
+        val a = agent
+        if (a != null && a.ready) {
+            // TIMEOUT: el agente ya recibió la línea y probablemente la ejecutó; reenviar duplicaría teclas.
+            if (a.send("k " + codes.joinToString(" ")) != SendResult.FAILED) return
+        }
+        shell("input keyevent " + codes.joinToString(" "))
+    }
+
+    fun sendLongKey(code: Int) {
+        val a = agent
+        if (a != null && a.ready && a.send("kl $code", 3000) != SendResult.FAILED) return
+        shell("input keyevent --longpress $code")
     }
 
     fun connected() = dadb != null && _state.value.kind == Kind.ON
@@ -94,6 +128,7 @@ class TvConnection(private val ctx: Context) {
 
     @Synchronized
     fun close() {
+        agent?.close(); agent = null
         try { dadb?.close() } catch (_: Throwable) {}
         dadb = null
         _state.value = ConnState()
@@ -113,15 +148,101 @@ class TvConnection(private val ctx: Context) {
     }
 }
 
-/** Escapa texto para `input text` (espacios → %s, metacaracteres con backslash). */
-fun escapeInputText(t: String): String = buildString {
-    t.forEach { c ->
-        when {
-            c == ' ' -> append("%s")
-            c in "\\\"'()<>|;&*~`$#!?[]{}^" -> append('\\').append(c)
-            else -> append(c)
-        }
-    }
-}
+/**
+ * Prepara texto para `input text`: los espacios van como `%s`. El resto de caracteres se protege con
+ * [shQuote] (comillas simples), así que NO se escapa con barras (`input text` no las interpreta).
+ */
+fun escapeInputText(t: String): String = t.replace(" ", "%s")
 
 fun shQuote(s: String) = "'" + s.replace("'", "'\\''") + "'"
+
+/**
+ * Agente residente en la TV (assets/agent.dex, fuente en agent/src/Agent.java).
+ * Se lanza con app_process y recibe comandos por stdin; inyecta teclas sin arrancar `input` (~1.2 s por llamada).
+ */
+enum class SendResult { OK, TIMEOUT, FAILED }
+
+class AgentSession(private val dadb: Dadb, private val ctx: Context) {
+    @Volatile var ready = false
+        private set
+    private var stream: AdbShellStream? = null
+    @Volatile private var closed = false
+    private val replies = LinkedBlockingQueue<String>()
+
+    fun start(): Boolean {
+        try {
+            if (closed) return false
+            val f = File(ctx.cacheDir, "tclagent.dex")
+            f.writeBytes(ctx.assets.open("agent.dex").use { it.readBytes() })
+            dadb.push(f, REMOTE, 420, System.currentTimeMillis()) // 0644
+            if (closed) return false
+            val st = dadb.openShell("CLASSPATH=$REMOTE exec app_process /system/bin Agent")
+            stream = st
+            if (closed) { try { st.close() } catch (_: Throwable) {}; return false }
+            thread(isDaemon = true, name = "tv-agent-reader") {
+                val sb = StringBuilder()
+                try {
+                    while (true) {
+                        when (val p = st.read()) {
+                            is AdbShellPacket.StdOut -> {
+                                sb.append(String(p.payload))
+                                while (true) {
+                                    val i = sb.indexOf("\n")
+                                    if (i < 0) break
+                                    replies.put(sb.substring(0, i).trim()); sb.delete(0, i + 1)
+                                }
+                            }
+                            is AdbShellPacket.Exit -> break
+                            else -> {}
+                        }
+                    }
+                } catch (_: Throwable) {}
+                ready = false
+            }
+            // La TV (1 GB) puede tardar en levantar la JVM del agente: reintenta el ping ~30 s antes de rendirse.
+            repeat(8) {
+                if (closed) return false
+                if (send("ping", 3500) == SendResult.OK) { ready = true; return true }
+            }
+            return false
+        } catch (_: Throwable) {
+            return false
+        }
+    }
+
+    private val seq = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /**
+     * Envía `<id> <cmd>` y espera la respuesta con ese mismo id; descarta respuestas tardías de otros ids.
+     * OK = confirmado, TIMEOUT = no hubo confirmación a tiempo (puede haberse ejecutado), FAILED = no se pudo escribir.
+     */
+    @Synchronized
+    fun send(cmd: String, timeoutMs: Long = 2500): SendResult {
+        val id = seq.incrementAndGet()
+        try {
+            stream!!.write("$id $cmd\n")
+        } catch (_: Throwable) {
+            ready = false
+            return SendResult.FAILED
+        }
+        val end = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            val left = end - System.currentTimeMillis()
+            if (left <= 0) return SendResult.TIMEOUT
+            val r = try { replies.poll(left, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { null } ?: return SendResult.TIMEOUT
+            val parts = r.split(' ')
+            if (parts.size >= 2 && parts[1] == id.toString()) {
+                return if (parts[0] == "ok" || parts[0] == "pong") SendResult.OK else SendResult.FAILED
+            }
+        }
+    }
+
+    fun close() {
+        closed = true
+        ready = false
+        try { stream?.write("quit\n") } catch (_: Throwable) {}
+        try { stream?.close() } catch (_: Throwable) {}
+    }
+
+    companion object { const val REMOTE = "/data/local/tmp/tclagent.dex" }
+}
