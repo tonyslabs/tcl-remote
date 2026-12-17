@@ -130,7 +130,6 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Conecta y, si la TV apareció en otra IP de la LAN (DHCP), la guarda como nueva IP principal. */
     /** Reconecta una sola vez a la vez: si ya hay una en curso, espera a que termine en vez de pisarla. */
     private fun reconnectOnce() {
         if (connecting.compareAndSet(false, true)) {
@@ -141,6 +140,7 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Conecta y, si la TV apareció en otra IP de la LAN (DHCP), la guarda como nueva IP principal. */
     private fun connectAndRemember() {
         val s = config.value.settings
         val used = conn.connect(s)

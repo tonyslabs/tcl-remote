@@ -40,8 +40,10 @@ class TvConnection(private val ctx: Context) {
     }
 
     /** Busca en la subred local (/24) un host con el puerto ADB abierto (por si la TV cambió de IP por DHCP). */
-    private fun scanSubnet(port: Int): String? {
-        val mine = java.net.NetworkInterface.getNetworkInterfaces().toList()
+    private fun scanSubnet(port: Int): String? = runCatching { scanSubnetUnsafe(port) }.getOrNull()
+
+    private fun scanSubnetUnsafe(port: Int): String? {
+        val mine = (java.net.NetworkInterface.getNetworkInterfaces()?.toList() ?: emptyList())
             .flatMap { it.inetAddresses.toList() }
             .firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress }?.hostAddress ?: return null
         val prefix = mine.substringBeforeLast('.')
@@ -136,9 +138,14 @@ class TvConnection(private val ctx: Context) {
 
     companion object {
         /** Wake-on-LAN: a veces despierta TVs en standby profundo (depende del modelo). */
+        private val MAC_RE = Regex("^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$")
+
+        /** MAC bien formada y distinta de la de ceros (el valor por defecto, que significa "sin configurar"). */
+        fun isUsableMac(mac: String) = MAC_RE.matches(mac.trim()) && mac.any { it !in "0:-" }
+
         fun wakeOnLan(mac: String) {
-            val bytes = mac.split(':', '-').map { it.toInt(16).toByte() }.toByteArray()
-            require(bytes.size == 6) { "MAC inválida" }
+            require(isUsableMac(mac)) { "Configura una MAC válida en Ajustes" }
+            val bytes = mac.trim().split(':', '-').map { it.toInt(16).toByte() }.toByteArray()
             val payload = ByteArray(6) { 0xFF.toByte() } + ByteArray(16 * 6) { bytes[it % 6] }
             DatagramSocket().use { sock ->
                 sock.broadcast = true
