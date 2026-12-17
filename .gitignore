@@ -6,3 +6,6 @@ local.properties
 .idea/
 .kotlin/
 captures/
+
+# artefactos del agente (el listo para usar es app/src/main/assets/agent.dex)
+agent/out/

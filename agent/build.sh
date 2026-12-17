@@ -2,7 +2,7 @@
 # Compila Agent.java -> agent.dex (assets de la app). Requiere JDK y Android SDK (android.jar + d8).
 set -euo pipefail
 cd "$(dirname "$0")"
-SDK=${ANDROID_SDK_ROOT:-/opt/android-sdk}
+SDK=${ANDROID_SDK_ROOT:?define ANDROID_SDK_ROOT con la ruta de tu Android SDK}
 BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
 JAR=$SDK/platforms/android-35/android.jar
 rm -rf out && mkdir -p out/classes

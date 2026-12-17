@@ -1,6 +1,23 @@
 # TCL Pro
 
-Control remoto personal para Smart TVs TCL con Android TV y Google TV, implementado en Android nativo con Kotlin y Jetpack Compose. Se comunica directamente con el televisor a través de ADB sobre red TCP (puerto 5555), sin requerir servidores intermediarios, servicios en la nube ni aplicaciones auxiliares instaladas desde la tienda del televisor.
+Control remoto para Smart TVs con Android TV y Google TV (probado en TCL), hecho en Android nativo con Kotlin y Jetpack Compose. Habla directo con el televisor por **ADB sobre TCP** (puerto 5555): sin servidores, sin nube y sin instalar nada en la TV.
+
+- Todas las teclas del control físico, con latencia de milisegundos gracias a un agente residente en la TV.
+- Volumen en lazo cerrado, tarjeta de reproducción con salto relativo y barra para sliders del sistema.
+- Explorador de apps de la TV, botones personalizados con macros encadenadas (importar/exportar JSON).
+- Atajos a entradas HDMI y a los ajustes del sistema, captura de pantalla remota, temporizador de sueño y consola shell.
+- Funciona en red local, por VPN (por ejemplo Tailscale) y con Wake-on-LAN.
+
+## Primeros pasos
+
+1. **En la TV:** activa las *Opciones de desarrollador* (Ajustes > Acerca de > toca varias veces «Compilación») y enciende la *Depuración USB / por red* (ADB por red, puerto 5555).
+2. **En el teléfono:** compila e instala el APK (ver [Compilación](#compilación-y-pruebas-del-proyecto-android)). Requiere Android 8.0 (API 26) o superior.
+3. **Ajustes de la app:** escribe la IP de tu TV (y, si quieres, una IP alternativa por VPN y la MAC para Wake-on-LAN). Si dejas la IP vacía o falla, la app escanea tu subred `/24` para encontrar la TV.
+4. Acepta el diálogo de depuración que aparece la primera vez en la TV.
+
+## Licencia
+
+[MIT](LICENSE).
 
 ---
 
