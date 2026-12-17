@@ -230,7 +230,7 @@ El código fuente del agente residente reside en `agent/src/Agent.java` y debe c
 - Android SDK configurado con `platforms/android-35/android.jar` y la herramienta `d8` dentro de `build-tools`.
 
 ### Procedimiento
-Defina la variable `ANDROID_SDK_ROOT` si el SDK no se encuentra en `/opt/android-sdk` y ejecute el script:
+Defina la variable `ANDROID_SDK_ROOT` con la ruta de su Android SDK (el script la exige) y ejecute:
 
 ```bash
 export ANDROID_SDK_ROOT=/ruta/a/tu/android-sdk
